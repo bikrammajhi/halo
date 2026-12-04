@@ -34,14 +34,26 @@ class _WordTokenizer:
     eos_token_id = 7
     chat_template = "{{ messages }}"
 
+    def __init__(self):
+        self.batch_sizes = []
+
     def __len__(self):
         return self.vocab_size
 
     def __call__(self, text, add_special_tokens=True, truncation=False, padding=False, max_length=None, **kwargs):
-        ids = [2 + (i % 97) for i, _ in enumerate(text.split())]
-        if truncation and max_length is not None:
-            ids = ids[:max_length]
-        return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+        batched = not isinstance(text, str)
+        texts = list(text) if batched else [text]
+        self.batch_sizes.append(len(texts))
+        encoded = []
+        for item in texts:
+            ids = [2 + (i % 97) for i, _ in enumerate(item.split())]
+            if truncation and max_length is not None:
+                ids = ids[:max_length]
+            encoded.append(ids)
+        masks = [[1] * len(ids) for ids in encoded]
+        if batched:
+            return {"input_ids": encoded, "attention_mask": masks}
+        return {"input_ids": encoded[0], "attention_mask": masks[0]}
 
     def apply_chat_template(self, conversation, tokenize=False, add_generation_prompt=False, **kwargs):
         def text(content):
@@ -222,8 +234,7 @@ def test_map_and_filter_survives_all_rejected_writer_batch():
 
 
 def test_tokenize_dataset_text_mode_survives_all_rejected_writer_batch():
-    """The same writer-batch shape through the preprocessing text path, where build_text_row_processor rejects empty
-    documents."""
+    """The same writer-batch shape through the preprocessing text path, whose batched map omits empty documents."""
     dataset = Dataset.from_dict({"text": [""] * _NUM_REJECTED + ["a few real words here"] * _NUM_VALID})
     config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=16, num_proc=2)
 
@@ -232,6 +243,64 @@ def test_tokenize_dataset_text_mode_survives_all_rejected_writer_batch():
     assert len(tokenized) == _NUM_VALID
     for row in tokenized.select(range(0, len(tokenized), 100)):
         assert row["input_ids"] and all(row["attention_mask"])
+
+
+def test_tokenize_dataset_text_mode_batches_only_valid_documents():
+    """Bulk encoding preserves row order and rejection semantics, and never sends an empty document to the tokenizer."""
+    tokenizer = _WordTokenizer()
+    dataset = Dataset.from_dict({"text": ["one two", "", "three", None, " ", "four five six"]})
+    config = PreprocessingConfig(
+        model_name_or_path="fake/model", mode="text", max_length=2, pack_sequences=True, num_proc=1
+    )
+
+    tokenized = tokenize_dataset(dataset, tokenizer, config)
+
+    assert tokenized["input_ids"] == [[2, 3, 7], [2, 7], [7], [2, 3, 4, 7]]
+    assert "attention_mask" not in tokenized.column_names
+    assert tokenizer.batch_sizes == [4]
+
+
+def test_tokenize_dataset_text_mode_batch_preserves_truncation():
+    """Unpacked text reserves the final slot for EOS exactly as singleton encoding did."""
+    tokenizer = _WordTokenizer()
+    dataset = Dataset.from_dict({"text": ["one two three four", "one"]})
+    config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=3, num_proc=1)
+
+    tokenized = tokenize_dataset(dataset, tokenizer, config)
+
+    assert tokenized["input_ids"] == [[2, 3, 7], [2, 7]]
+    assert tokenized["attention_mask"] == [[1, 1, 1], [1, 1]]
+    assert tokenizer.batch_sizes == [2]
+
+
+@pytest.mark.parametrize("pack_sequences", [False, True], ids=["unpacked", "packed"])
+def test_tokenize_dataset_text_mode_drops_documents_that_encode_empty(pack_sequences):
+    """A nonempty raw string that encodes to no IDs is still rejected when no EOS can make the row content-bearing."""
+    tokenizer = _WordTokenizer()
+    dataset = Dataset.from_dict({"text": [" ", "valid row", "", None]})
+    config = PreprocessingConfig(
+        model_name_or_path="fake/model",
+        mode="text",
+        max_length=16,
+        append_eos=False,
+        pack_sequences=pack_sequences,
+        num_proc=1,
+    )
+
+    tokenized = tokenize_dataset(dataset, tokenizer, config)
+
+    assert tokenized["input_ids"] == [[2, 3]]
+    assert ("attention_mask" in tokenized.column_names) is (not pack_sequences)
+
+
+def test_tokenize_dataset_text_mode_all_empty_encodings_fail_on_every_worker():
+    """Pinned features keep empty worker outputs typed, and the old post-encoding rejection still fails the split."""
+    dataset = Dataset.from_dict({"text": [" ", "", None, "  "]})
+    config = PreprocessingConfig(
+        model_name_or_path="fake/model", mode="text", max_length=16, append_eos=False, num_proc=2
+    )
+    with pytest.raises(ValueError, match="Every example in the 'train' split was dropped"):
+        tokenize_dataset(dataset, _WordTokenizer(), config)
 
 
 def test_tokenize_dataset_all_rejected_still_fails_loud():

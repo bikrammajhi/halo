@@ -161,7 +161,9 @@ def test_tokenize_dataset_backend_parity(mode):
         # The config default is the training-side "prompt"; this fixture names its column otherwise.
         extra = {"conversation_field": "conversation"}
     else:
-        dataset = Dataset.from_dict({"text": ["A raw pretraining document.\n\nWith newlines.", "Another one. 🚀"]})
+        dataset = Dataset.from_dict(
+            {"text": ["A raw pretraining document.\n\nWith newlines.", "", "Another one. 🚀", "A third document."]}
+        )
         extra = {"mode": "text"}
 
     results = {}

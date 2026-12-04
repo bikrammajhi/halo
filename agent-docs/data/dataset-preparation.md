@@ -11,8 +11,10 @@ plain `python`, since a `torchrun` or `accelerate` launch of several processes e
 argument, with `--key=value` overrides after it.
 
 The pipeline loads the input from S3, the HuggingFace Hub or a local path and tokenizes it with the tokenizer or VLM
-processor. It then optionally packs the rows (text SFT only) and shards them Megatron-LM style, and saves the result
-to S3, the Hub or a local path.
+processor. Raw-text mode encodes valid documents in batches and drops empty and non-string documents in the same map;
+packed rows carry only their token IDs into packing. It then optionally packs the rows (text SFT only) and shards them
+Megatron-LM style, and saves the result to S3, the
+Hub or a local path.
 
 > [!WARNING]
 > **`--max_length` must equal the training config's `max_length` exactly**
