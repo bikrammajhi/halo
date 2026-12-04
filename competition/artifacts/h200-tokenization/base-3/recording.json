@@ -1,13 +1,13 @@
 {
  "mode": "tokenization",
- "tokenize_s": 26.394,
- "load_s": 4.645,
- "cpu_seconds": 274.05,
+ "tokenize_s": 26.225,
+ "load_s": 2.719,
+ "cpu_seconds": 298.21,
  "cgroup_cpu_seconds": null,
  "cgroup_outside_run": null,
  "tokenized_rows": 100000,
  "total_tokens": 110427680,
- "tokens_per_second": 4183804.5631307336,
+ "tokens_per_second": 4210798.057241311,
  "content_sha256": "845dd38663fc8aeba57005ba18a37f95ccd30f7735988b4801a3b18c488517fd",
  "batch_digests": {
   "0": [
@@ -410,7 +410,7 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/mnt/halo/h200-tokenization-final-v1/results/inkling2-small-tokenization-cpu16/sample/base-3/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/mnt/halo/h200-tokenization-native-final-v1/results/inkling2-small-tokenization-cpu16/sample/base-3/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
@@ -466,5 +466,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "421c418cd9e0de214f1b335a40d2ebb67567dc4d33df1edbce4fba3787a66815"
+ "config_sha256": "81f42f7279c7c721d57aa4878b2b72b9d755d09be9e9d0f34a1098f5c9dcaa92"
 }

@@ -15,29 +15,30 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-Raw-text preprocessing now batches valid documents through the existing tokenizer API instead of calling it once per document. Empty inputs and documents that encode to no IDs are dropped in that map, removing the separate full-corpus rejection filter. Packed text rows no longer allocate an attention mask that the packer immediately discards. Token IDs, row ordering, truncation, EOS handling, and empty-input rejection stay unchanged.
+Raw-text preprocessing now batches valid documents and, under `HALO_GIGATOKEN_NATIVE=1`, uses gigatoken's native ragged encoder with direct Arrow-table output instead of materializing Python token lists. Each worker verifies IDs against the HF tokenizer and uses `parallel=False`, preserving the 16-CPU budget. Empty inputs and empty encodings are dropped in the same map, and packed rows do not allocate an attention mask that the packer discards. Token IDs, row ordering, truncation, EOS handling, and empty-input rejection stay unchanged.
 
 ## Result
 
-- Whole sample: **4,217,964.3 → 6,065,018.8 text-tokens/s**, a **1.4379× speedup (+43.79%)**.
-- Conditions: one H200 node, CPU only on 16 pinned CPUs, 100,000 pinned FineWeb-Edu rows, 3 interleaved repeats per side, base `f08583f65e4bb927f0f3d61d6d16daaa01ef7824`, measured head `063606ef2d31236efbfd0c0a6a89a669b060b094`.
+- Whole sample: **4,091,832.0 → 13,309,251.5 text-tokens/s**, a **3.2526× speedup (+225.26%)**.
+- Conditions: one H200 node, CPU only on 16 pinned CPUs, 100,000 pinned FineWeb-Edu rows, 3 interleaved repeats per side, base `f08583f65e4bb927f0f3d61d6d16daaa01ef7824`, measured head `9d94c5f757b30388726a3f4f6e9cb2cd6883fff0`.
 - Every repeat passed `inputs`, `batch_digests`, `cold_launches`, and `whole_launch`.
 
 ## How to reproduce
 
 ```bash
-python scripts/benchmarks/reference/compare.py measure inkling2-small-tokenization-cpu16
+HALO_GIGATOKEN_NATIVE=1 python scripts/benchmarks/reference/compare.py measure inkling2-small-tokenization-cpu16
 ```
 
-One H200 on the host; the row itself uses only 16 pinned CPUs. A cold reproduction took 2.2 minutes, including public tokenizer and dataset downloads. Base and head produced the same `batch_digests_sha256`.
+One H200 on the host; the row itself uses only 16 pinned CPUs. A cold reproduction took 1.8 minutes, including public tokenizer and dataset downloads. Base and head produced the same `batch_digests_sha256`.
 
 ## What it builds on
 
-Nothing beyond Halo's existing code and dependencies.
+- gigatoken 0.9.0 (MIT): https://github.com/marcelroed/gigatoken
+- Basetenkenizer long-context tokenization article: https://x.com/feilsystem/status/2081868755731394761
 
 ## Limits
 
-Measured on one H200 node with 16 pinned CPUs. Other CPU and GPU types were not measured, and no GPU training-step optimization is claimed. Empty inputs and empty encodings retain the baseline rejection behavior.
+Measured on one H200 node with 16 pinned CPUs. Other CPU and GPU types were not measured, and no GPU training-step optimization is claimed. The native path requires gigatoken and a supported tokenizer; unsupported tokenizers fail loudly. Empty inputs and empty encodings retain the baseline rejection behavior.
 
 ## Acknowledgment
 
