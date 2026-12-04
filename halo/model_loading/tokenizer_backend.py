@@ -4,6 +4,7 @@ encoding through gigatoken's Rust encoder after verifying on a probe set that bo
 from __future__ import annotations
 
 import logging
+from importlib.metadata import version as package_version
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 if TYPE_CHECKING:
@@ -130,6 +131,37 @@ def resolve_tokenizer_backend(tokenizer: PreTrainedTokenizer, backend: str) -> P
     _verify_backend_equivalence(tokenizer, proxy)
     logger.info("Tokenizing with the gigatoken backend (IDs verified against %s).", tokenizer.name_or_path)
     return proxy
+
+
+def _require_gigatoken() -> Any:
+    if gigatoken is None:
+        raise ImportError("HALO_GIGATOKEN_NATIVE=1 requires the gigatoken package, which is not installed.")
+    return gigatoken
+
+
+def native_gigatoken_version() -> str:
+    """The installed native backend's version, for the dataset map cache key."""
+    _require_gigatoken()
+    return package_version("gigatoken")
+
+
+def resolve_native_gigatoken(tokenizer: PreTrainedTokenizer) -> Any:
+    """Build gigatoken's native encoder and prove its IDs match the HF tokenizer on the raw-text probes."""
+    native = _require_gigatoken().Tokenizer(tokenizer)
+    probes = _equivalence_probes(tokenizer)
+    expected = tokenizer(
+        probes,
+        add_special_tokens=False,
+        truncation=False,
+        return_attention_mask=False,
+    )["input_ids"]
+    actual = native.encode_batch(probes, parallel=False).to_list()
+    if actual != expected:
+        raise ValueError(
+            f"Native gigatoken diverges from the HF tokenizer ({tokenizer.name_or_path}) on the raw-text probes; "
+            "disable HALO_GIGATOKEN_NATIVE to use the HF encoder."
+        )
+    return native
 
 
 def install_processor_backend(processor: Any, backend: str) -> Any:

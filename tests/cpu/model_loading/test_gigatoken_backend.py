@@ -181,6 +181,67 @@ def test_tokenize_dataset_backend_parity(mode):
     assert results["gigatoken"] == results["hf"], "the backends baked different columns"
 
 
+@pytest.mark.parametrize("max_length", [1, 2, 512], ids=["eos-only", "one-id-plus-eos", "untruncated"])
+@pytest.mark.parametrize("pack_sequences", [False, True], ids=["unpacked", "packed"])
+def test_native_gigatoken_backend_parity(pack_sequences, max_length, monkeypatch):
+    """Native ragged encoding and Arrow output preserve the HF rows, masks, order, and empty-input behavior."""
+    pytest.importorskip("gigatoken")
+    tokenizer = load_cached_tokenizer(MODEL_NAME)
+    dataset = Dataset.from_dict(
+        {"text": ["A raw pretraining document.\n\nWith newlines.", "", "Another one. 🚀", " ", "A third document."]}
+    )
+    config = PreprocessingConfig(
+        model_name_or_path=MODEL_NAME,
+        mode="text",
+        max_length=max_length,
+        pack_sequences=pack_sequences,
+        num_proc=2,
+    )
+
+    expected = tokenize_dataset(dataset, tokenizer, config)
+    monkeypatch.setenv("HALO_GIGATOKEN_NATIVE", "1")
+    actual = tokenize_dataset(dataset, tokenizer, config)
+
+    assert actual[:] == expected[:]
+    assert actual.features == expected.features
+
+
+def test_native_gigatoken_all_empty_encodings_fail_on_every_worker(monkeypatch):
+    """Native empty Arrow outputs retain the pinned schema and the existing all-rejected refusal."""
+    pytest.importorskip("gigatoken")
+    monkeypatch.setenv("HALO_GIGATOKEN_NATIVE", "1")
+    dataset = Dataset.from_dict({"text": ["", None, ""]})
+    config = PreprocessingConfig(
+        model_name_or_path=MODEL_NAME, mode="text", max_length=16, append_eos=False, num_proc=2
+    )
+    with pytest.raises(ValueError, match="Every example in the 'train' split was dropped"):
+        tokenize_dataset(dataset, load_cached_tokenizer(MODEL_NAME), config)
+
+
+def test_native_gigatoken_drops_a_nonempty_string_that_encodes_empty(monkeypatch):
+    """The post-encoding filter also removes a valid raw string with zero IDs when EOS is disabled."""
+
+    class EmptyNative:
+        def encode_batch(self, texts, *, parallel):
+            import awkward as ak  # noqa: PLC0415
+
+            return ak.Array([[] for _ in texts])
+
+    monkeypatch.setenv("HALO_GIGATOKEN_NATIVE", "1")
+    monkeypatch.setattr("halo.data.pipeline.text_rows.resolve_native_gigatoken", lambda tokenizer: EmptyNative())
+    config = PreprocessingConfig(
+        model_name_or_path=MODEL_NAME, mode="text", max_length=16, append_eos=False, num_proc=1
+    )
+    with pytest.raises(ValueError, match="Every example in the 'train' split was dropped"):
+        tokenize_dataset(Dataset.from_dict({"text": ["nonempty"]}), load_cached_tokenizer(MODEL_NAME), config)
+
+
+def test_native_gigatoken_missing_package_fails_with_remedy(monkeypatch):
+    monkeypatch.setattr(tb, "gigatoken", None)
+    with pytest.raises(ImportError, match="HALO_GIGATOKEN_NATIVE=1 requires the gigatoken package"):
+        tb.native_gigatoken_version()
+
+
 class _FakeGigatoken:
     """``corrupt=None`` is a faithful backend."""
 

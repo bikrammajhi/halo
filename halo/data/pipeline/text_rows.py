@@ -19,6 +19,7 @@ from halo.data.conversation import (
     resolve_json_value,
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
+from halo.model_loading.tokenizer_backend import resolve_native_gigatoken
 from halo.models.introspection.context_window import is_bounded_length
 
 _TEXT_RENDER_KNOBS = (
@@ -159,18 +160,42 @@ def build_text_row_processor(
     append_eos: bool = True,
     truncate: bool = True,
     keep_attention_mask: bool = True,
-) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    native_gigatoken: bool = False,
+) -> Callable[[dict[str, Any]], Any]:
     """Batch map for raw-text documents: a trailing EOS per document so packing keeps boundaries, and empty text is
     omitted. ``truncate=False`` when packing leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd``
-    drops it); packed rows need no attention mask before the packer discards it."""
+    drops it); packed rows need no attention mask before the packer discards it. Native gigatoken returns an Arrow
+    table; other encoders return columns."""
     eos_id = tokenizer.eos_token_id
     add_eos = append_eos and eos_id is not None
+    native = None
 
-    def process_batch(rows: dict[str, Any]) -> dict[str, Any]:
+    def process_batch(rows: dict[str, Any]) -> Any:
+        nonlocal native
         texts = rows.get(text_field)
         if texts is None:
             texts = [None] * len(next(iter(rows.values())))
         valid_texts = [text for text in texts if isinstance(text, str) and text]
+        if native_gigatoken:
+            import awkward as ak  # noqa: PLC0415
+            import numpy as np  # noqa: PLC0415
+
+            if native is None:
+                native = resolve_native_gigatoken(tokenizer)
+            encoded = native.encode_batch(valid_texts, parallel=False)
+            if truncate:
+                cap = max_length - 1 if add_eos else max_length
+                encoded = encoded[:, :cap]
+            if add_eos:
+                eos = ak.singletons(ak.full_like(ak.num(encoded, axis=1), eos_id, dtype=np.int64))
+                encoded = ak.concatenate([encoded, eos], axis=1)
+            encoded = encoded[ak.num(encoded, axis=1) > 0]
+            table = ak.to_arrow_table(encoded, list_to32=True, extensionarray=False).rename_columns(["input_ids"])
+            if keep_attention_mask:
+                mask = ak.ones_like(encoded, dtype=np.int64)
+                mask_table = ak.to_arrow_table(mask, list_to32=True, extensionarray=False)
+                table = table.add_column(1, "attention_mask", mask_table.column(0))
+            return table
         encoded = (
             tokenizer(
                 valid_texts,

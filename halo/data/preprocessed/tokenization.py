@@ -34,9 +34,14 @@ from halo.data.vlm_render import (
     resolve_image_token_ids,
     run_vlm_processor,
 )
+from halo.env import env_flag
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.model_loading.model_preparation import find_generation_config
-from halo.model_loading.tokenizer_backend import install_processor_backend, resolve_tokenizer_backend
+from halo.model_loading.tokenizer_backend import (
+    install_processor_backend,
+    native_gigatoken_version,
+    resolve_tokenizer_backend,
+)
 from halo.model_loading.tokenizer_setup import (
     record_special_token_id,
     reject_unrendered_reasoning_effort,
@@ -168,7 +173,10 @@ def _reject_fully_masked_labels(tokenized: Dataset, split_name: str) -> None:
 
 
 def _row_processor(
-    config: PreprocessingConfig, tokenizer: PreTrainedTokenizer, eos_token_ids: frozenset[int] | None
+    config: PreprocessingConfig,
+    tokenizer: PreTrainedTokenizer,
+    eos_token_ids: frozenset[int] | None,
+    native_gigatoken: bool = False,
 ) -> Callable:
     """A packed raw-text artifact leaves the overflow to the strategy."""
     if config.mode == "text":
@@ -179,6 +187,7 @@ def _row_processor(
             append_eos=config.append_eos,
             truncate=not config.pack_sequences,
             keep_attention_mask=not config.pack_sequences,
+            native_gigatoken=native_gigatoken,
         )
     return build_chat_row_processor(
         tokenizer=tokenizer,
@@ -246,6 +255,9 @@ def tokenize_dataset(
     if config.mode != "text" and eos_token_ids is None:
         eos_token_ids = resolve_label_eos_token_ids(config, tokenizer)
 
+    native_gigatoken = config.mode == "text" and env_flag("HALO_GIGATOKEN_NATIVE")
+    if native_gigatoken:
+        logger.info("Using native gigatoken for raw-text tokenization (IDs verified per worker).")
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
     features = None
     if config.mode == "text":
@@ -253,13 +265,14 @@ def tokenize_dataset(
         features = Features({name: Sequence(Value("int64")) for name in columns})
     tokenized = coordinated_map(
         dataset,
-        _row_processor(config, tokenizer, eos_token_ids),
+        _row_processor(config, tokenizer, eos_token_ids, native_gigatoken),
         desc=f"tokenizing {split_name}",
         num_proc=resolve_map_num_proc(config.num_proc),
         # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
         remove_columns=list(dataset.column_names),
         features=features,
         batched=config.mode == "text",
+        cache_key_extras={"gigatoken_native_version": native_gigatoken_version()} if native_gigatoken else None,
     )
     rejection = {
         "stage": "tokenization",
