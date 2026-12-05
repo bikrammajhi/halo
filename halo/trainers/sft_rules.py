@@ -32,7 +32,11 @@ def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> b
     checkpoint = sft_config.max_length * sft_config.per_device_train_batch_size > EP_UNCHECKPOINTED_TOKEN_BUDGET
     sft_config.gradient_checkpointing = checkpoint
     sft_config.activation_checkpointing = checkpoint
-    if not checkpoint:
+    if checkpoint:
+        checkpoint_kwargs = {**(sft_config.gradient_checkpointing_kwargs or {}), "every_n_layers": 2}
+        sft_config.gradient_checkpointing_kwargs = checkpoint_kwargs
+        sft_config.activation_checkpointing_kwargs = dict(checkpoint_kwargs)
+    else:
         sft_config.gradient_checkpointing_kwargs = None
         sft_config.activation_checkpointing_kwargs = None
     sft_config.liger_kernel_config = {

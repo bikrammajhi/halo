@@ -96,8 +96,8 @@ def test_ep_throughput_mode_retains_checkpointing_above_the_token_budget(monkeyp
     assert apply_sft_ep_throughput_mode(**run)
     assert run["sft_config"].gradient_checkpointing
     assert run["sft_config"].activation_checkpointing
-    assert run["sft_config"].gradient_checkpointing_kwargs == {"use_reentrant": True}
-    assert run["sft_config"].activation_checkpointing_kwargs == {"use_reentrant": True}
+    assert run["sft_config"].gradient_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 2}
+    assert run["sft_config"].activation_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 2}
     assert run["sft_config"].liger_kernel_config["fused_linear_cross_entropy"]
 
 
