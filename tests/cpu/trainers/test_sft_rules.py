@@ -65,7 +65,11 @@ def _ep_throughput_run() -> dict[str, SimpleNamespace]:
         ),
         "model_config": SimpleNamespace(use_peft=False),
         "dist_args": SimpleNamespace(
-            expert_parallel_size=8, context_parallel_size=1, tensor_parallel_size=1, pipeline_parallel_size=1
+            expert_parallel_size=8,
+            fsdp_shard_ep1_experts=True,
+            context_parallel_size=1,
+            tensor_parallel_size=1,
+            pipeline_parallel_size=1,
         ),
     }
 
@@ -101,10 +105,27 @@ def test_ep_throughput_mode_retains_checkpointing_above_the_token_budget(monkeyp
     assert run["sft_config"].liger_kernel_config["fused_linear_cross_entropy"]
 
 
+def test_ep1_with_fsdp_sharded_experts_uses_the_throughput_mode(monkeypatch):
+    run = _ep_throughput_run()
+    run["dist_args"].expert_parallel_size = 1
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    assert apply_sft_ep_throughput_mode(**run)
+    assert not run["sft_config"].gradient_checkpointing
+    assert run["sft_config"].liger_kernel_config["fused_linear_cross_entropy"]
+
+
+def test_ep1_without_fsdp_sharded_experts_is_refused(monkeypatch):
+    run = _ep_throughput_run()
+    run["dist_args"].expert_parallel_size = 1
+    run["dist_args"].fsdp_shard_ep1_experts = False
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    with pytest.raises(ValueError, match="expert_parallel_size > 1 or fsdp_shard_ep1_experts"):
+        apply_sft_ep_throughput_mode(**run)
+
+
 @pytest.mark.parametrize(
     ("holder", "field", "value"),
     [
-        ("dist_args", "expert_parallel_size", 1),
         ("dist_args", "context_parallel_size", 2),
         ("dist_args", "tensor_parallel_size", 2),
         ("dist_args", "pipeline_parallel_size", 2),

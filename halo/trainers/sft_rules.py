@@ -12,11 +12,13 @@ EP_UNCHECKPOINTED_TOKEN_BUDGET = 32768
 
 
 def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> bool:
-    """Opt in to the full-SFT pure-EP path that trades activation memory for recompute-free steps and a fused loss."""
+    """Opt in to the full-SFT EP/FSDP path that trades activation memory for recompute-free steps and a fused loss."""
     if not env_flag(SFT_EP_THROUGHPUT_ENV):
         return False
     requirements = {
-        "expert_parallel_size > 1": dist_args.expert_parallel_size > 1,
+        "expert_parallel_size > 1 or fsdp_shard_ep1_experts": (
+            dist_args.expert_parallel_size > 1 or dist_args.fsdp_shard_ep1_experts
+        ),
         "no context, tensor, or pipeline parallelism": max(
             dist_args.context_parallel_size, dist_args.tensor_parallel_size, dist_args.pipeline_parallel_size
         )
