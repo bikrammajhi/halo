@@ -56,6 +56,8 @@ def _ep_throughput_run() -> dict[str, SimpleNamespace]:
         "sft_config": SimpleNamespace(
             gradient_checkpointing=True,
             gradient_checkpointing_kwargs={"use_reentrant": True},
+            activation_checkpointing=True,
+            activation_checkpointing_kwargs={"use_reentrant": True},
             use_liger_kernel=True,
             liger_kernel_config={"rms_norm": True},
         ),
@@ -76,6 +78,8 @@ def test_ep_throughput_mode_is_opt_in_and_preserves_other_liger_kernels(monkeypa
     assert apply_sft_ep_throughput_mode(**run)
     assert not run["sft_config"].gradient_checkpointing
     assert run["sft_config"].gradient_checkpointing_kwargs is None
+    assert not run["sft_config"].activation_checkpointing
+    assert run["sft_config"].activation_checkpointing_kwargs is None
     assert run["sft_config"].liger_kernel_config == {
         "rms_norm": True,
         "cross_entropy": False,

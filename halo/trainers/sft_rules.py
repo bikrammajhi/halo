@@ -29,6 +29,8 @@ def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> b
         raise ValueError(f"{SFT_EP_THROUGHPUT_ENV}=1 needs: " + "; ".join(unmet) + ".")
     sft_config.gradient_checkpointing = False
     sft_config.gradient_checkpointing_kwargs = None
+    sft_config.activation_checkpointing = False
+    sft_config.activation_checkpointing_kwargs = None
     sft_config.liger_kernel_config = {
         **(sft_config.liger_kernel_config or {}),
         "cross_entropy": False,
