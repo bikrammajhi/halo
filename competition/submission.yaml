@@ -54,8 +54,8 @@ base_commit: "d19049546d6c36f541cb8237f1a0149d60508dbd"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "HALO_SFT_EP_THROUGHPUT=1 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-sft-par-ep8 --point 32768x1 --root /mnt/scratch"       # ONE command that reproduces your result
-  config: "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep8.yaml"        # path of the configuration it uses, if any
+  command: "HALO_SFT_EP_THROUGHPUT=1 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-sft-par-ep1 --point 32768x1 --root /mnt/scratch"       # ONE command that reproduces your result
+  config: "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep1.yaml"        # path of the configuration it uses, if any
   gpus: 8           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: null     # how long the command takes on that hardware
@@ -162,4 +162,4 @@ limitations: "Full-SFT pure EP only, with a larger activation footprint on small
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {model: "unsloth/gpt-oss-20b-BF16", reference_row: "gpt-oss-20b-sft-par-ep8"}
+extra: {model: "unsloth/gpt-oss-20b-BF16", reference_row: "gpt-oss-20b-sft-par-ep1"}

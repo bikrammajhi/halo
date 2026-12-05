@@ -8,7 +8,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Track: opt-gpt-oss
 - Model: unsloth/gpt-oss-20b-BF16
 - Category (optimization tracks): sft-step-time
-- Reference row (optimization tracks): gpt-oss-20b-sft-par-ep8
+- Reference row (optimization tracks): gpt-oss-20b-sft-par-ep1
 - Best-use tracks: none
 - Team lead: @bikrammajhi
 - Branch of the public fork that holds the final code: opt-gpt-oss-sft-par-ep8
@@ -25,7 +25,7 @@ count, model, sequence length, batch size, seed, repeats. Then one line per meas
 ## How to reproduce
 
 ```bash
-HALO_SFT_EP_THROUGHPUT=1 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-sft-par-ep8 --point 32768x1 --root /mnt/scratch
+HALO_SFT_EP_THROUGHPUT=1 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-sft-par-ep1 --point 32768x1 --root /mnt/scratch
 ```
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
