@@ -15,7 +15,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+Added an opt-in full-SFT pure-EP throughput mode in `scripts/training/sft.py` and `halo/trainers/sft_rules.py`. It enables Liger fused linear cross-entropy, disables gradient checkpointing through 32,768 tokens per micro-batch, and checkpoints every second decoder layer above that budget. Both Transformers checkpointing argument mirrors are updated together, preserving the scoped EP checkpoint path and existing Liger choices. The policy targets recompute and logits-memory overhead without changing the rows, token IDs, optimizer, model, or training hyperparameters.
 
 ## Result
 
@@ -25,18 +25,18 @@ count, model, sequence length, batch size, seed, repeats. Then one line per meas
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+HALO_SFT_EP_THROUGHPUT=1 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-sft-par-ep8 --point 32768x1 --root /mnt/scratch
 ```
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+Nothing.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+Full-SFT pure EP only. Small micro-batches trade higher activation memory for less recompute; other layouts and GPU types are untested. The official full sweep is pending, so no result is claimed yet.
 
 ## Acknowledgment
 
