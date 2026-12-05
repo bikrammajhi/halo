@@ -60,6 +60,8 @@ def _ep_throughput_run() -> dict[str, SimpleNamespace]:
             activation_checkpointing_kwargs={"use_reentrant": True},
             use_liger_kernel=True,
             liger_kernel_config={"rms_norm": True},
+            max_length=2048,
+            per_device_train_batch_size=1,
         ),
         "model_config": SimpleNamespace(use_peft=False),
         "dist_args": SimpleNamespace(
@@ -87,6 +89,18 @@ def test_ep_throughput_mode_is_opt_in_and_preserves_other_liger_kernels(monkeypa
     }
 
 
+def test_ep_throughput_mode_retains_checkpointing_above_the_token_budget(monkeypatch):
+    run = _ep_throughput_run()
+    run["sft_config"].per_device_train_batch_size = 20
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    assert apply_sft_ep_throughput_mode(**run)
+    assert run["sft_config"].gradient_checkpointing
+    assert run["sft_config"].activation_checkpointing
+    assert run["sft_config"].gradient_checkpointing_kwargs == {"use_reentrant": True}
+    assert run["sft_config"].activation_checkpointing_kwargs == {"use_reentrant": True}
+    assert run["sft_config"].liger_kernel_config["fused_linear_cross_entropy"]
+
+
 @pytest.mark.parametrize(
     ("holder", "field", "value"),
     [
@@ -96,6 +110,7 @@ def test_ep_throughput_mode_is_opt_in_and_preserves_other_liger_kernels(monkeypa
         ("dist_args", "pipeline_parallel_size", 2),
         ("model_config", "use_peft", True),
         ("sft_config", "use_liger_kernel", False),
+        ("sft_config", "max_length", None),
         ("args", "gradient_checkpointing_plan", "auto"),
     ],
 )

@@ -298,7 +298,10 @@ def main():
     )
 
     if apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args):
-        logger.info("Full-SFT EP throughput mode: gradient checkpointing off, fused linear cross-entropy on")
+        logger.info(
+            "Full-SFT EP throughput mode: fused linear cross-entropy on; gradient checkpointing %s",
+            "on" if sft_config.gradient_checkpointing else "off",
+        )
     reject_unsupported_sft_data_options(sft_config, dist_args)
     token_run = args.token_sources is not None
     if token_run:

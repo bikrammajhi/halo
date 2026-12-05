@@ -8,6 +8,7 @@ from halo.models.introspection.context_window import is_bounded_length
 from halo.models.mtp.spec import require_mtp_head_spec
 
 SFT_EP_THROUGHPUT_ENV = "HALO_SFT_EP_THROUGHPUT"
+EP_UNCHECKPOINTED_TOKEN_BUDGET = 32768
 
 
 def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> bool:
@@ -22,15 +23,18 @@ def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> b
         == 1,
         "use_peft: false": not model_config.use_peft,
         "use_liger_kernel: true": sft_config.use_liger_kernel,
+        "an explicit max_length": is_bounded_length(sft_config.max_length),
         "gradient_checkpointing_plan: off": args.gradient_checkpointing_plan == "off",
     }
     unmet = [requirement for requirement, met in requirements.items() if not met]
     if unmet:
         raise ValueError(f"{SFT_EP_THROUGHPUT_ENV}=1 needs: " + "; ".join(unmet) + ".")
-    sft_config.gradient_checkpointing = False
-    sft_config.gradient_checkpointing_kwargs = None
-    sft_config.activation_checkpointing = False
-    sft_config.activation_checkpointing_kwargs = None
+    checkpoint = sft_config.max_length * sft_config.per_device_train_batch_size > EP_UNCHECKPOINTED_TOKEN_BUDGET
+    sft_config.gradient_checkpointing = checkpoint
+    sft_config.activation_checkpointing = checkpoint
+    if not checkpoint:
+        sft_config.gradient_checkpointing_kwargs = None
+        sft_config.activation_checkpointing_kwargs = None
     sft_config.liger_kernel_config = {
         **(sft_config.liger_kernel_config or {}),
         "cross_entropy": False,
