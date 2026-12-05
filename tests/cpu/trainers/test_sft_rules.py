@@ -9,6 +9,8 @@ import pytest
 from halo.configs.parallelism_arguments import ParallelismArguments
 from halo.configs.sft import SFTScriptArguments
 from halo.trainers.sft_rules import (
+    SFT_EP_THROUGHPUT_ENV,
+    apply_sft_ep_throughput_mode,
     reject_unsupported_sft_data_options,
     reject_unsupported_tree_packing,
     reject_unsupported_vlm_sft_options,
@@ -46,6 +48,59 @@ def test_the_default_run_passes_every_data_option_refusal():
 def test_each_data_option_conflict_raises_its_message(options, parallelism, opening):
     with pytest.raises(ValueError, match="^" + re.escape(opening)):
         reject_unsupported_sft_data_options(_data_options(**options), _parallelism(**parallelism))
+
+
+def _ep_throughput_run() -> dict[str, SimpleNamespace]:
+    return {
+        "args": SimpleNamespace(gradient_checkpointing_plan="off"),
+        "sft_config": SimpleNamespace(
+            gradient_checkpointing=True,
+            gradient_checkpointing_kwargs={"use_reentrant": True},
+            use_liger_kernel=True,
+            liger_kernel_config={"rms_norm": True},
+        ),
+        "model_config": SimpleNamespace(use_peft=False),
+        "dist_args": SimpleNamespace(
+            expert_parallel_size=8, context_parallel_size=1, tensor_parallel_size=1, pipeline_parallel_size=1
+        ),
+    }
+
+
+def test_ep_throughput_mode_is_opt_in_and_preserves_other_liger_kernels(monkeypatch):
+    run = _ep_throughput_run()
+    monkeypatch.delenv(SFT_EP_THROUGHPUT_ENV, raising=False)
+    assert not apply_sft_ep_throughput_mode(**run)
+    assert run["sft_config"].gradient_checkpointing
+
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    assert apply_sft_ep_throughput_mode(**run)
+    assert not run["sft_config"].gradient_checkpointing
+    assert run["sft_config"].gradient_checkpointing_kwargs is None
+    assert run["sft_config"].liger_kernel_config == {
+        "rms_norm": True,
+        "cross_entropy": False,
+        "fused_linear_cross_entropy": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("holder", "field", "value"),
+    [
+        ("dist_args", "expert_parallel_size", 1),
+        ("dist_args", "context_parallel_size", 2),
+        ("dist_args", "tensor_parallel_size", 2),
+        ("dist_args", "pipeline_parallel_size", 2),
+        ("model_config", "use_peft", True),
+        ("sft_config", "use_liger_kernel", False),
+        ("args", "gradient_checkpointing_plan", "auto"),
+    ],
+)
+def test_ep_throughput_mode_refuses_unsupported_layouts(monkeypatch, holder, field, value):
+    run = _ep_throughput_run()
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    setattr(run[holder], field, value)
+    with pytest.raises(ValueError, match=f"^{SFT_EP_THROUGHPUT_ENV}=1 needs:"):
+        apply_sft_ep_throughput_mode(**run)
 
 
 def _tree_run() -> dict[str, SimpleNamespace]:

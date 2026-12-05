@@ -80,6 +80,7 @@ from halo.runtime.consensus import agree_probe_across_ranks
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.sft import DistributedSFTTrainer
 from halo.trainers.sft_rules import (
+    apply_sft_ep_throughput_mode,
     reject_unsupported_mtp_options,
     reject_unsupported_sft_data_options,
     reject_unsupported_tree_packing,
@@ -296,6 +297,8 @@ def main():
         SFTScriptArguments, SFTConfig, ModelArguments, ParallelismArguments
     )
 
+    if apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args):
+        logger.info("Full-SFT EP throughput mode: gradient checkpointing off, fused linear cross-entropy on")
     reject_unsupported_sft_data_options(sft_config, dist_args)
     token_run = args.token_sources is not None
     if token_run:

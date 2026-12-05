@@ -2,10 +2,39 @@
 
 from halo.config_validation import reject_non_default_args
 from halo.data.collators.collator_rules import reject_padding_free_conflicts
-from halo.env import is_accelerate_launch
+from halo.env import env_flag, is_accelerate_launch
 from halo.model_loading.dtype import resolve_quantization_config
 from halo.models.introspection.context_window import is_bounded_length
 from halo.models.mtp.spec import require_mtp_head_spec
+
+SFT_EP_THROUGHPUT_ENV = "HALO_SFT_EP_THROUGHPUT"
+
+
+def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> bool:
+    """Opt in to the full-SFT pure-EP path that trades activation memory for recompute-free steps and a fused loss."""
+    if not env_flag(SFT_EP_THROUGHPUT_ENV):
+        return False
+    requirements = {
+        "expert_parallel_size > 1": dist_args.expert_parallel_size > 1,
+        "no context, tensor, or pipeline parallelism": max(
+            dist_args.context_parallel_size, dist_args.tensor_parallel_size, dist_args.pipeline_parallel_size
+        )
+        == 1,
+        "use_peft: false": not model_config.use_peft,
+        "use_liger_kernel: true": sft_config.use_liger_kernel,
+        "gradient_checkpointing_plan: off": args.gradient_checkpointing_plan == "off",
+    }
+    unmet = [requirement for requirement, met in requirements.items() if not met]
+    if unmet:
+        raise ValueError(f"{SFT_EP_THROUGHPUT_ENV}=1 needs: " + "; ".join(unmet) + ".")
+    sft_config.gradient_checkpointing = False
+    sft_config.gradient_checkpointing_kwargs = None
+    sft_config.liger_kernel_config = {
+        **(sft_config.liger_kernel_config or {}),
+        "cross_entropy": False,
+        "fused_linear_cross_entropy": True,
+    }
+    return True
 
 
 def reject_unsupported_sft_data_options(sft_config, dist_args) -> None:
