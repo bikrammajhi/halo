@@ -8,7 +8,7 @@ from halo.models.introspection.context_window import is_bounded_length
 from halo.models.mtp.spec import require_mtp_head_spec
 
 SFT_EP_THROUGHPUT_ENV = "HALO_SFT_EP_THROUGHPUT"
-EP_UNCHECKPOINTED_TOKEN_BUDGET = 32768
+EP_UNCHECKPOINTED_TOKEN_BUDGET = 16384
 
 
 def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> bool:

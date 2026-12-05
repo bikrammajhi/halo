@@ -95,7 +95,7 @@ def test_ep_throughput_mode_is_opt_in_and_preserves_other_liger_kernels(monkeypa
 
 def test_ep_throughput_mode_retains_checkpointing_above_the_token_budget(monkeypatch):
     run = _ep_throughput_run()
-    run["sft_config"].per_device_train_batch_size = 20
+    run["sft_config"].max_length = 32768
     monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
     assert apply_sft_ep_throughput_mode(**run)
     assert run["sft_config"].gradient_checkpointing
