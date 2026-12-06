@@ -15,7 +15,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-Added an opt-in full-SFT pure-EP throughput mode in `scripts/training/sft.py` and `halo/trainers/sft_rules.py`. It enables Liger fused linear cross-entropy, disables gradient checkpointing through 16,384 tokens per micro-batch, and checkpoints every second decoder layer above that budget. Both Transformers checkpointing argument mirrors are updated together, preserving the scoped EP checkpoint path and existing Liger choices. The policy targets recompute and logits-memory overhead without changing the rows, token IDs, optimizer, model, or training hyperparameters.
+Added an opt-in full-SFT pure-EP throughput mode in `scripts/training/sft.py` and `halo/trainers/sft_rules.py`. It enables Liger fused linear cross-entropy, disables gradient checkpointing through 16,384 tokens per micro-batch, and checkpoints every second decoder layer above that budget and every layer above 32,768 tokens. Both Transformers checkpointing argument mirrors are updated together, preserving the scoped EP checkpoint path and existing Liger choices. The policy targets recompute and logits-memory overhead without changing the rows, token IDs, optimizer, model, or training hyperparameters.
 
 ## Result
 

@@ -9,6 +9,7 @@ from halo.models.mtp.spec import require_mtp_head_spec
 
 SFT_EP_THROUGHPUT_ENV = "HALO_SFT_EP_THROUGHPUT"
 EP_UNCHECKPOINTED_TOKEN_BUDGET = 16384
+EP_PARTIAL_CHECKPOINT_TOKEN_BUDGET = 32768
 
 
 def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> bool:
@@ -35,7 +36,12 @@ def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> b
     sft_config.gradient_checkpointing = checkpoint
     sft_config.activation_checkpointing = checkpoint
     if checkpoint:
-        checkpoint_kwargs = {**(sft_config.gradient_checkpointing_kwargs or {}), "every_n_layers": 2}
+        checkpoint_kwargs = {
+            **(sft_config.gradient_checkpointing_kwargs or {}),
+            "every_n_layers": 2 if sft_config.max_length * sft_config.per_device_train_batch_size
+            <= EP_PARTIAL_CHECKPOINT_TOKEN_BUDGET
+            else 1,
+        }
         sft_config.gradient_checkpointing_kwargs = checkpoint_kwargs
         sft_config.activation_checkpointing_kwargs = dict(checkpoint_kwargs)
     else:

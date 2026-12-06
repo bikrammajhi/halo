@@ -123,6 +123,17 @@ def test_ep1_without_fsdp_sharded_experts_is_refused(monkeypatch):
         apply_sft_ep_throughput_mode(**run)
 
 
+def test_ep_throughput_mode_fully_checkpoints_above_the_partial_budget(monkeypatch):
+    run = _ep_throughput_run()
+    run["sft_config"].max_length = 65536
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    assert apply_sft_ep_throughput_mode(**run)
+    assert run["sft_config"].gradient_checkpointing
+    assert run["sft_config"].activation_checkpointing
+    assert run["sft_config"].gradient_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 1}
+    assert run["sft_config"].activation_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 1}
+
+
 @pytest.mark.parametrize(
     ("holder", "field", "value"),
     [
