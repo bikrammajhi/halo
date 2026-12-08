@@ -7,7 +7,7 @@
 # are. Section 7 also says which submission is judged.
 #
 # You submit by pushing your final code, with this file filled in, to your public fork before the cutoff,
-# Dec 10, 11:59 PM CET. Pull requests are not submissions, and nothing replies when you push. The judges
+# Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC). Pull requests are not submissions, and nothing replies when you push. The judges
 # rerun and measure your submission after the cutoff.
 #
 # Nothing checks this file before then. Keep to the fields below and to the type of each value: a key this
@@ -31,10 +31,10 @@ track: "opt-gpt-oss"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Memory-regime checkpointing and fused loss speed up GPT-OSS SFT"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "Adds an opt-in full-SFT pure-EP throughput policy that combines Liger fused linear cross-entropy with checkpointing chosen by micro-batch size. EP1 uses FSDP FULL_SHARD at 32k tokens and above, removing recompute at exactly 32k and retaining every-second-layer checkpointing above it. Across the 12 required points on 8x B200, throughput rises from 16,538.0 to 19,042.6 tokens/s/GPU (1.1514x), with every correctness check passing."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -58,7 +58,7 @@ run:
   config: "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep1.yaml"        # path of the configuration it uses, if any
   gpus: 8           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  minutes: 25.3     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,18 +68,80 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
-  # Every point you measured, slowdowns included, and every point your category requires. A submission that
-  # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
-  # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
-  # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  metric: tokens per second per GPU, geometric mean over the reference row's points
+  unit: tokens/s/GPU
+  repeats: 3
+  seed: 42
+  baseline: 16538.0
+  value: 19042.6
+  conditions: 'reference row gpt-oss-20b-sft-par-ep1 (scripts/benchmarks/reference/rows.yaml), 25 steps, one discarded warm-up
+    launch per side, 3 interleaved repeats per side, base d19049546d6c36f541cb8237f1a0149d60508dbd, gain 1.1514 (+15.14%):
+    the geometric mean of the speedups of the 12 points both sides fit, a point within noise counted as 1.0 (none). Not measured:
+    none. Checks passed on every repeat: finite_loss, batch_digests, order, data, step1_loss, loss_band, loss_mean. Peak allocated
+    GiB, base/head: seq 1k, batch 1 59.9/63.0; seq 1k, largest batch that fits (32) 98.2/137.4; seq 2k, batch 1 60.0/66.3;
+    seq 2k, largest batch that fits (32) 139.6/144.9; seq 4k, batch 1 61.8/73.0; seq 4k, largest batch that fits (16) 139.6/144.8;
+    seq 8k, batch 1 67.0/87.0; seq 8k, largest batch that fits (8) 139.6/144.9; seq 16k, batch 1 77.4/116.3; seq 16k, largest
+    batch that fits (4) 139.6/144.9; seq 32k, batch 1 98.2/137.4; seq 32k, largest batch that fits (2) 139.6/144.9. Median
+    seconds from launch to the end of step 1, base/head: seq 1k, batch 1 106.7/99.3; seq 1k, largest batch that fits (32)
+    102.7/96.7; seq 2k, batch 1 98.6/104.8; seq 2k, largest batch that fits (32) 108.0/104.7; seq 4k, batch 1 107.4/101.4;
+    seq 4k, largest batch that fits (16) 108.9/105.6; seq 8k, batch 1 100.5/98.0; seq 8k, largest batch that fits (8) 105.4/103.6;
+    seq 16k, batch 1 108.3/94.1; seq 16k, largest batch that fits (4) 105.0/104.1; seq 32k, batch 1 109.9/99.7; seq 32k, largest
+    batch that fits (2) 106.6/106.4. Median seconds from launch to the start of the measured window, base/head: seq 1k, batch
+    1 107.7/100.2; seq 1k, largest batch that fits (32) 107.8/101.3; seq 2k, batch 1 99.7/105.7; seq 2k, largest batch that
+    fits (32) 118.3/114.1; seq 4k, batch 1 108.7/102.5; seq 4k, largest batch that fits (16) 119.5/115.2; seq 8k, batch 1
+    102.4/99.6; seq 8k, largest batch that fits (8) 116.5/113.6; seq 16k, batch 1 111.7/96.8; seq 16k, largest batch that
+    fits (4) 117.4/115.0; seq 32k, batch 1 117.1/105.7; seq 32k, largest batch that fits (2) 121.1/119.1. Step-1 gradient
+    norm, the base''s median and range and the head''s median, printed and not judged: seq 1k, batch 1 97.1 (97.0 to 97.1)/97.1;
+    seq 1k, largest batch that fits (32) 65.4 (65.4 to 65.4)/65.5; seq 2k, batch 1 79.3 (79.2 to 79.3)/79.2; seq 2k, largest
+    batch that fits (32) 66.3 (66.3 to 66.3)/66.4; seq 4k, batch 1 73.0 (73.0 to 73.0)/73.0; seq 4k, largest batch that fits
+    (16) 67.6 (67.6 to 67.6)/67.5; seq 8k, batch 1 73.2 (73.2 to 73.2)/73.3; seq 8k, largest batch that fits (8) 73.2 (73.2
+    to 73.2)/73.2; seq 16k, batch 1 81.0 (81.0 to 81.0)/81.1; seq 16k, largest batch that fits (4) 78.1 (78.1 to 78.1)/78.2;
+    seq 32k, batch 1 80.8 (80.8 to 80.8)/80.7; seq 32k, largest batch that fits (2) 81.2 (81.2 to 81.2)/81.3. The update record,
+    printed and not judged: the fewest parameters an optimizer step ran over while they held a gradient, base/head, and whether
+    every repeat''s optimizer steps matched the first base repeat''s: seq 1k, batch 1 435/435, as the first base repeat; seq
+    1k, largest batch that fits (32) 435/435, as the first base repeat; seq 2k, batch 1 435/435, as the first base repeat; seq
+    2k, largest batch that fits (32) 435/435, as the first base repeat; seq 4k, batch 1 435/435, as the first base repeat; seq
+    4k, largest batch that fits (16) 435/435, as the first base repeat; seq 8k, batch 1 435/435, as the first base repeat; seq
+    8k, largest batch that fits (8) 435/435, as the first base repeat; seq 16k, batch 1 435/435, as the first base repeat; seq
+    16k, largest batch that fits (4) 435/435, as the first base repeat; seq 32k, batch 1 435/435, as the first base repeat; seq
+    32k, largest batch that fits (2) 435/435, as the first base repeat.'
+  points:
+  - label: seq 1k, batch 1
+    baseline: 4283.8
+    value: 4845.2
+  - label: seq 1k, largest batch that fits (32)
+    baseline: 25553.4
+    value: 30295.8
+  - label: seq 2k, batch 1
+    baseline: 8223.7
+    value: 9137.2
+  - label: seq 2k, largest batch that fits (32)
+    baseline: 25570.4
+    value: 28109.4
+  - label: seq 4k, batch 1
+    baseline: 12925.4
+    value: 15025.3
+  - label: seq 4k, largest batch that fits (16)
+    baseline: 25049.0
+    value: 27530.8
+  - label: seq 8k, batch 1
+    baseline: 17382.3
+    value: 20851.9
+  - label: seq 8k, largest batch that fits (8)
+    baseline: 23675.1
+    value: 26195.6
+  - label: seq 16k, batch 1
+    baseline: 19607.8
+    value: 24589.1
+  - label: seq 16k, largest batch that fits (4)
+    baseline: 21412.6
+    value: 23995.7
+  - label: seq 32k, batch 1
+    baseline: 18099.5
+    value: 21904.8
+  - label: seq 32k, largest batch that fits (2)
+    baseline: 17960.0
+    value: 20650.0
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -138,7 +200,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
@@ -150,14 +212,14 @@ final_review: false
 #      for example trajectories.tar.gz.
 trajectories: []
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://huggingface.co/spaces/iiserkbikram/halo-gpt-oss-ep-throughput"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
+artifacts: ["competition/artifacts/gpt-oss-sft-par-ep1/result.json", "competition/artifacts/gpt-oss-sft-par-ep1/reproduce-base.log", "competition/artifacts/gpt-oss-sft-par-ep1/reproduce-head.log", "competition/artifacts/gpt-oss-sft-par-ep1/validation.md"]       # paths with logs, traces or profiles
 agents: [{name: "OpenCode", model: "moonshotai/Kimi-K3.1-Pro"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Official full-sweep validation is pending; result fields are intentionally unset."
+notes: "Official 12-point, three-repeat sweep passed every check, with all 12 points outside noise. The result block was generated by compare.py report without modification. Clean cold-cache reproduction passed on base (1,517 seconds) and head (994 seconds), with matching batch digests and canonical data; run.minutes is the slower base run rounded up to 25.3."
 limitations: "Full-SFT pure EP only, with a larger activation footprint on small micro-batches; other layouts and GPU types are untested."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.

@@ -102,7 +102,21 @@ def test_ep_throughput_mode_retains_checkpointing_above_the_token_budget(monkeyp
     assert run["sft_config"].activation_checkpointing
     assert run["sft_config"].gradient_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 2}
     assert run["sft_config"].activation_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 2}
+    assert not run["dist_args"].fsdp_reshard_after_forward
     assert run["sft_config"].liger_kernel_config["fused_linear_cross_entropy"]
+
+
+def test_ep1_full_shards_and_disables_checkpointing_at_the_partial_budget(monkeypatch):
+    run = _ep_throughput_run()
+    run["dist_args"].expert_parallel_size = 1
+    run["sft_config"].max_length = 32768
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    assert apply_sft_ep_throughput_mode(**run)
+    assert run["dist_args"].fsdp_reshard_after_forward
+    assert not run["sft_config"].gradient_checkpointing
+    assert run["sft_config"].gradient_checkpointing_kwargs is None
+    assert not run["sft_config"].activation_checkpointing
+    assert run["sft_config"].activation_checkpointing_kwargs is None
 
 
 def test_ep1_with_fsdp_sharded_experts_uses_the_throughput_mode(monkeypatch):
@@ -123,11 +137,25 @@ def test_ep1_without_fsdp_sharded_experts_is_refused(monkeypatch):
         apply_sft_ep_throughput_mode(**run)
 
 
-def test_ep_throughput_mode_fully_checkpoints_above_the_partial_budget(monkeypatch):
+def test_ep1_full_shards_to_retain_partial_checkpointing_above_the_partial_budget(monkeypatch):
+    run = _ep_throughput_run()
+    run["dist_args"].expert_parallel_size = 1
+    run["sft_config"].max_length = 65536
+    monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
+    assert apply_sft_ep_throughput_mode(**run)
+    assert run["dist_args"].fsdp_reshard_after_forward
+    assert run["sft_config"].gradient_checkpointing
+    assert run["sft_config"].activation_checkpointing
+    assert run["sft_config"].gradient_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 2}
+    assert run["sft_config"].activation_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 2}
+
+
+def test_ep_above_one_fully_checkpoints_above_the_partial_budget_without_full_shard(monkeypatch):
     run = _ep_throughput_run()
     run["sft_config"].max_length = 65536
     monkeypatch.setenv(SFT_EP_THROUGHPUT_ENV, "1")
     assert apply_sft_ep_throughput_mode(**run)
+    assert not run["dist_args"].fsdp_reshard_after_forward
     assert run["sft_config"].gradient_checkpointing
     assert run["sft_config"].activation_checkpointing
     assert run["sft_config"].gradient_checkpointing_kwargs == {"use_reentrant": True, "every_n_layers": 1}

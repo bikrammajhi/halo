@@ -13,7 +13,7 @@ EP_PARTIAL_CHECKPOINT_TOKEN_BUDGET = 32768
 
 
 def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> bool:
-    """Opt in to the full-SFT EP/FSDP path that trades activation memory for recompute-free steps and a fused loss."""
+    """Opt in to the full-SFT EP/FSDP path with a fused loss and only the checkpointing each memory regime needs."""
     if not env_flag(SFT_EP_THROUGHPUT_ENV):
         return False
     requirements = {
@@ -32,15 +32,21 @@ def apply_sft_ep_throughput_mode(args, sft_config, model_config, dist_args) -> b
     unmet = [requirement for requirement, met in requirements.items() if not met]
     if unmet:
         raise ValueError(f"{SFT_EP_THROUGHPUT_ENV}=1 needs: " + "; ".join(unmet) + ".")
-    checkpoint = sft_config.max_length * sft_config.per_device_train_batch_size > EP_UNCHECKPOINTED_TOKEN_BUDGET
+    microbatch_tokens = sft_config.max_length * sft_config.per_device_train_batch_size
+    ep1 = dist_args.expert_parallel_size == 1
+    # At the 32k boundary FULL_SHARD frees enough gathered-parameter memory to eliminate recompute entirely; above
+    # it, the same memory lets EP1 retain half-checkpointing. Other EP layouts reject FULL_SHARD.
+    full_shard_ep1 = microbatch_tokens >= EP_PARTIAL_CHECKPOINT_TOKEN_BUDGET and ep1
+    checkpoint = microbatch_tokens > EP_UNCHECKPOINTED_TOKEN_BUDGET and not (
+        microbatch_tokens == EP_PARTIAL_CHECKPOINT_TOKEN_BUDGET and ep1
+    )
+    dist_args.fsdp_reshard_after_forward = full_shard_ep1
     sft_config.gradient_checkpointing = checkpoint
     sft_config.activation_checkpointing = checkpoint
     if checkpoint:
         checkpoint_kwargs = {
             **(sft_config.gradient_checkpointing_kwargs or {}),
-            "every_n_layers": 2 if sft_config.max_length * sft_config.per_device_train_batch_size
-            <= EP_PARTIAL_CHECKPOINT_TOKEN_BUDGET
-            else 1,
+            "every_n_layers": 2 if microbatch_tokens <= EP_PARTIAL_CHECKPOINT_TOKEN_BUDGET or full_shard_ep1 else 1,
         }
         sft_config.gradient_checkpointing_kwargs = checkpoint_kwargs
         sft_config.activation_checkpointing_kwargs = dict(checkpoint_kwargs)

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Memory-regime checkpointing for faster GPT-OSS SFT</title>
+  <style>
+    :root { color-scheme: light; --ink: #172033; --muted: #536079; --line: #dce2ec; --accent: #3157c8; --soft: #f5f7fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    main { max-width: 1080px; margin: 0 auto; padding: 48px 28px 80px; }
+    h1 { font-size: 2.5rem; line-height: 1.15; letter-spacing: -0.035em; margin-bottom: 0.6em; }
+    h2 { margin-top: 2.2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
+    h3 { margin-top: 1.7em; }
+    a { color: var(--accent); }
+    code { background: var(--soft); border-radius: 4px; padding: 0.12em 0.35em; font-size: 0.9em; }
+    pre { background: #111827; color: #e5edf9; border-radius: 10px; padding: 18px; overflow-x: auto; }
+    pre code { background: transparent; padding: 0; }
+    table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 0.94rem; }
+    th, td { border: 1px solid var(--line); padding: 8px 12px; text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    th { background: var(--soft); }
+    strong { color: #101828; }
+    li { margin: 0.35em 0; }
+    @media (max-width: 700px) { main { padding: 28px 16px 56px; } h1 { font-size: 2rem; } table { display: block; overflow-x: auto; } }
+  </style>
+</head>
+<body><main><h1>Memory-regime checkpointing for faster GPT-OSS SFT</h1>
+<p><strong>Team lead: @bikrammajhi</strong></p>
+<h2>Summary</h2>
+<p>This submission adds an opt-in throughput policy for full-parameter GPT-OSS SFT on pure expert-parallel layouts. It combines Liger fused linear cross-entropy with gradient-checkpointing and FSDP re-sharding policies selected by the number of tokens in each micro-batch.</p>
+<p>On the official <code>gpt-oss-20b-sft-par-ep1</code> reference row, the geometric-mean throughput across all 12 required points increased from <strong>16,538.0 to 19,042.6 tokens/s/GPU</strong> on <strong>8× NVIDIA B200</strong>, a <strong>1.1514× (+15.14%)</strong> improvement. All 12 points were outside noise, and every correctness check passed on all three repeats per side.</p>
+<h2>Motivation</h2>
+<p>The reference configuration already used Liger kernels and sharded EP1 experts, but its memory policy was not adapted to the micro-batch size:</p>
+<ul>
+<li>Recomputing every decoder layer saves activation memory but spends substantial backward time repeating forward work.</li>
+<li>Materializing the full vocabulary logits creates a large transient allocation, especially at large micro-batches.</li>
+<li>At the 32k-token boundary, retaining gathered EP1 parameters after forward increases memory pressure and forces a more conservative checkpointing choice.</li>
+</ul>
+<p>The goal was therefore not a new mathematical kernel or a changed training recipe. It was to spend memory and recompute deliberately at each workload size while preserving the model, optimizer, data order, token IDs, and training hyperparameters.</p>
+<h2>Method</h2>
+<p>Setting <code>HALO_SFT_EP_THROUGHPUT=1</code> selects the policy in <code>halo/trainers/sft_rules.py</code>, wired into <code>scripts/training/sft.py</code>.</p>
+<h3>Fused loss</h3>
+<p>The policy enables Liger fused linear cross-entropy while preserving the recipe's other Liger choices. This avoids the ordinary full-logits materialization in the loss path.</p>
+<h3>Memory-regime checkpointing</h3>
+<p>For EP1, the policy uses <code>max_length × per_device_train_batch_size</code> as the micro-batch token count:</p>
+<table>
+<thead>
+<tr>
+<th>Micro-batch tokens</th>
+<th>Gradient checkpointing</th>
+<th>FSDP re-shard after forward</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>At most 16,384</td>
+<td>Off</td>
+<td>Off</td>
+</tr>
+<tr>
+<td>Above 16,384 and below 32,768</td>
+<td>Every second decoder layer</td>
+<td>Off</td>
+</tr>
+<tr>
+<td>Exactly 32,768</td>
+<td>Off</td>
+<td>On (<code>FULL_SHARD</code>)</td>
+</tr>
+<tr>
+<td>Above 32,768</td>
+<td>Every second decoder layer</td>
+<td>On (<code>FULL_SHARD</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>At exactly 32,768 tokens, FULL_SHARD frees enough gathered-parameter memory to remove recompute completely. Above 32,768, the same memory policy supports every-second-layer checkpointing rather than checkpointing every layer.</p>
+<p>The implementation updates both Transformers checkpointing argument mirrors together and preserves the existing scoped EP checkpoint path. EP&gt;1 does not use FULL_SHARD: it checkpoints every second layer at 32,768 and every layer above 32,768. Unsupported layouts fail before model loading instead of silently selecting a different policy.</p>
+<h2>Results</h2>
+<p>Measurements used the unmodified reference row, seed 42, 25 steps, one discarded warm-up launch per side, and three interleaved repeats per side on 8× B200.</p>
+<table>
+<thead>
+<tr>
+<th>Point</th>
+<th style="text-align: right;">Base tokens/s/GPU</th>
+<th style="text-align: right;">Optimized tokens/s/GPU</th>
+<th style="text-align: right;">Speedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>seq 1k, batch 1</td>
+<td style="text-align: right;">4,283.8</td>
+<td style="text-align: right;">4,845.2</td>
+<td style="text-align: right;">1.131×</td>
+</tr>
+<tr>
+<td>seq 1k, largest batch that fits (32)</td>
+<td style="text-align: right;">25,553.4</td>
+<td style="text-align: right;">30,295.8</td>
+<td style="text-align: right;">1.186×</td>
+</tr>
+<tr>
+<td>seq 2k, batch 1</td>
+<td style="text-align: right;">8,223.7</td>
+<td style="text-align: right;">9,137.2</td>
+<td style="text-align: right;">1.111×</td>
+</tr>
+<tr>
+<td>seq 2k, largest batch that fits (32)</td>
+<td style="text-align: right;">25,570.4</td>
+<td style="text-align: right;">28,109.4</td>
+<td style="text-align: right;">1.099×</td>
+</tr>
+<tr>
+<td>seq 4k, batch 1</td>
+<td style="text-align: right;">12,925.4</td>
+<td style="text-align: right;">15,025.3</td>
+<td style="text-align: right;">1.162×</td>
+</tr>
+<tr>
+<td>seq 4k, largest batch that fits (16)</td>
+<td style="text-align: right;">25,049.0</td>
+<td style="text-align: right;">27,530.8</td>
+<td style="text-align: right;">1.099×</td>
+</tr>
+<tr>
+<td>seq 8k, batch 1</td>
+<td style="text-align: right;">17,382.3</td>
+<td style="text-align: right;">20,851.9</td>
+<td style="text-align: right;">1.200×</td>
+</tr>
+<tr>
+<td>seq 8k, largest batch that fits (8)</td>
+<td style="text-align: right;">23,675.1</td>
+<td style="text-align: right;">26,195.6</td>
+<td style="text-align: right;">1.106×</td>
+</tr>
+<tr>
+<td>seq 16k, batch 1</td>
+<td style="text-align: right;">19,607.8</td>
+<td style="text-align: right;">24,589.1</td>
+<td style="text-align: right;">1.254×</td>
+</tr>
+<tr>
+<td>seq 16k, largest batch that fits (4)</td>
+<td style="text-align: right;">21,412.6</td>
+<td style="text-align: right;">23,995.7</td>
+<td style="text-align: right;">1.121×</td>
+</tr>
+<tr>
+<td>seq 32k, batch 1</td>
+<td style="text-align: right;">18,099.5</td>
+<td style="text-align: right;">21,904.8</td>
+<td style="text-align: right;">1.210×</td>
+</tr>
+<tr>
+<td>seq 32k, largest batch that fits (2)</td>
+<td style="text-align: right;">17,960.0</td>
+<td style="text-align: right;">20,650.0</td>
+<td style="text-align: right;">1.150×</td>
+</tr>
+</tbody>
+</table>
+<p>The result block in <code>competition/submission.yaml</code> was generated directly by <code>compare.py report</code>. Its geometric-mean baseline and optimized values are 16,538.0 and 19,042.6 tokens/s/GPU.</p>
+<h3>Correctness and memory</h3>
+<p>Every repeat passed <code>finite_loss</code>, <code>batch_digests</code>, <code>order</code>, <code>data</code>, <code>step1_loss</code>, <code>loss_band</code>, and <code>loss_mean</code>. The printed optimizer-update record matched 435 stepped parameters on base and head at every point.</p>
+<p>The optimization deliberately trades memory for less recompute. For example, peak allocated memory at 32k batch 1 was 98.2 GiB on base and 137.4 GiB on the optimized run; at 16k batch 1 it was 77.4 GiB and 116.3 GiB respectively. The full per-point memory and timing records are preserved in the committed <code>result.json</code>.</p>
+<h2>Reproduction</h2>
+<p>Use the public Halo image on one 8× B200 node. No token, installation step, or logging service is required. The model and dataset are public, and the reference configuration sets <code>report_to: none</code>.</p>
+<p>For the manifest's single-point reproduction, run this command separately from clean checkouts of the base commit and the submission branch, each with an empty scratch root:</p>
+<pre><code class="language-bash">HALO_SFT_EP_THROUGHPUT=1 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-sft-par-ep1 --point 32768x1 --root /mnt/scratch
+</code></pre>
+<p>The base commit is <code>d19049546d6c36f541cb8237f1a0149d60508dbd</code>; the submission branch is <code>opt-gpt-oss-sft-par-ep1</code>. Both runs end with a <code>REFERENCE_RESULT</code> record. Their batch-digest hashes must match.</p>
+<p>Clean-checkout reproduction, including empty Hugging Face caches and model download, completed in <strong>1,517 seconds on base</strong> and <strong>994 seconds on head</strong>. The manifest records the slower base run, rounded up, as <strong>25.3 minutes</strong>. The cold launches reached 18,171.2 and 22,410.5 tokens/s/GPU respectively, and their batch-digest hashes matched exactly: <code>a8ae8cc7bf65ab43b42f23b593e22ba298a04712f15df40b2f2ebdbd4f37ba30</code>.</p>
+<p>Logs are included at:</p>
+<ul>
+<li><code>competition/artifacts/gpt-oss-sft-par-ep1/reproduce-base.log</code></li>
+<li><code>competition/artifacts/gpt-oss-sft-par-ep1/reproduce-head.log</code></li>
+</ul>
+<p>To reproduce the complete official comparison instead:</p>
+<pre><code class="language-bash">HALO_SFT_EP_THROUGHPUT=1 python scripts/benchmarks/reference/compare.py run gpt-oss-20b-sft-par-ep1 --base d19049546d6c36f541cb8237f1a0149d60508dbd --repeats 3 --root /mnt/scratch
+</code></pre>
+<p>The full sweep covers 12 points with three measured launches per side per point, plus warm-ups and largest-batch probes. The committed <code>competition/artifacts/gpt-oss-sft-par-ep1/result.json</code> is the unmodified result of that sweep.</p>
+<h2>Third-party materials</h2>
+<ul>
+<li>Halo competition base: <code>d19049546d6c36f541cb8237f1a0149d60508dbd</code>.</li>
+<li>Model: <code>unsloth/gpt-oss-20b-BF16</code>, revision <code>cc89b3e7fd423253264883a80a4fa5abc619649f</code>.</li>
+<li>Dataset: <code>HuggingFaceH4/ultrachat_200k</code>, <code>train_sft</code>, revision <code>8049631c405ae6576f93f445c6b8166f76f5505a</code>; canonical batches were generated by the unmodified reference kit.</li>
+<li>Runtime: White Circle Halo Blackwell 1.3.0 image, NGC PyTorch 26.03, PyTorch 2.11.0+cu130, Transformers 5.24.1, and Liger Kernel 0.8.4.</li>
+<li>No published optimization implementation from another team was reused.</li>
+</ul>
+<h2>Platforms used</h2>
+<ul>
+<li><strong>Modal:</strong> one 8× B200 node for profiling, official base/head measurements, and clean-checkout reproduction. Modal was used as compute infrastructure; this submission does not claim a separate partner-track deliverable.</li>
+<li><strong>OpenCode:</strong> code exploration, implementation, testing, measurement orchestration, and documentation.</li>
+</ul>
+<h2>Limitations</h2>
+<p>The measured policy covers full-SFT pure EP only, and the submitted row targets EP1 on 8× B200. Smaller micro-batches intentionally use more activation memory. Other layouts and GPU types were not measured. EP&gt;1 retains a conservative checkpointing fallback and does not enable FULL_SHARD. No long-context 64k or 128k claim is made.</p></main></body>
+</html>
