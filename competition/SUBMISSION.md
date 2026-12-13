@@ -20,7 +20,7 @@ Raw-text preprocessing now batches valid documents and, under `HALO_GIGATOKEN_NA
 ## Result
 
 - Whole sample: **3,796,348.1 → 10,930,574.9 text-tokens/s**, a **2.8792× speedup (+187.92%)**.
-- Conditions: one H200 node, CPU only on 16 pinned CPUs, 100,000 pinned FineWeb-Edu rows, 5 interleaved repeats per side, base `f08583f65e4bb927f0f3d61d6d16daaa01ef7824`, measured head `9d94c5f757b30388726a3f4f6e9cb2cd6883fff0`.
+- Conditions: one H200 node, CPU only on 16 pinned CPUs, 100,000 pinned FineWeb-Edu rows, 5 interleaved repeats per side, base `f08583f65e4bb927f0f3d61d6d16daaa01ef7824`, measured head `13f2f5b410196e8790338fd17004ee809b8e695f`.
 - Every repeat passed `inputs`, `batch_digests`, `cold_launches`, and `whole_launch`.
 
 ## How to reproduce
